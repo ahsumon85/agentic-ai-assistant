@@ -1,9 +1,9 @@
-"""FR-001 and FR-011. Streamed chat with a scripted model."""
+"""FR-001, FR-006, and FR-011. Streamed chat and the calculator."""
 
 from fastapi.testclient import TestClient
 
 from tests.conftest import make_app, make_client
-from tests.fakes import ScriptedChatModel, answer_then_ok
+from tests.fakes import ScriptedChatModel, answer_then_ok, tool_then_answer
 from tests.sse_util import answer_text, parse_sse, phases
 
 
@@ -47,3 +47,18 @@ def test_unknown_conversation_is_404():
     response = client.post("/chat", json={"message": "Hi", "conversation_id": "missing"})
     assert response.status_code == 404
     assert response.json()["detail"] == "Conversation not found"
+
+
+def test_calculator_tool_runs():
+    """FR-006. (2+3)*4 → 20."""
+    client = make_client(
+        ScriptedChatModel(
+            responses=tool_then_answer("calculator", {"expression": "(2+3)*4"}, "The result is 20.")
+        )
+    )
+    response = client.post("/chat", json={"message": "What is (2+3)*4?"})
+    events = parse_sse(response.text)
+    tool_events = [data for name, data in events if name == "tool"]
+    assert tool_events[0]["name"] == "calculator"
+    assert tool_events[0]["output"] == "20"
+    assert answer_text(events) == "The result is 20."

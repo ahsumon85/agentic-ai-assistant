@@ -1,16 +1,10 @@
 """FR-005. Step limit and self-check revision cap. specs/agent.md."""
 
 from langchain_core.messages import AIMessage, HumanMessage
-from langchain_core.tools import tool
 
 from agentic_assistant.agent.graph import build_graph
+from agentic_assistant.tools.calculator import calculator
 from tests.fakes import ScriptedChatModel, tool_call
-
-
-@tool
-def echo(value: str) -> str:
-    """Return the given value. Test double for the step cap."""
-    return value
 
 
 def _state(text="help"):
@@ -37,7 +31,7 @@ def test_revision_cap_keeps_latest_draft():
     )
     graph = build_graph(
         model=model,
-        tools=[echo],
+        tools=[calculator],
         max_steps=8,
         max_revisions=1,
         retriever=lambda _query: [],
@@ -47,10 +41,12 @@ def test_revision_cap_keeps_latest_draft():
 
 
 def test_step_limit_stops_tool_loop():
-    model = ScriptedChatModel(fallback=tool_call("echo", {"value": "2"}, "loop"))
+    model = ScriptedChatModel(
+        fallback=tool_call("calculator", {"expression": "1+1"}, "loop"),
+    )
     graph = build_graph(
         model=model,
-        tools=[echo],
+        tools=[calculator],
         max_steps=2,
         max_revisions=2,
         retriever=lambda _query: [],
