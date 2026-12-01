@@ -7,17 +7,17 @@ from fastapi import FastAPI
 from agentic_assistant import __version__
 from agentic_assistant.api.routes import register_routes
 from agentic_assistant.config import Settings, get_settings
-from agentic_assistant.memory.store import build_memory_and_todos
-from agentic_assistant.rag.store import build_document_store
+from agentic_assistant.memory.store import MemoryStore, TodoStore, build_memory_and_todos
+from agentic_assistant.rag.store import ChromaDocumentStore, build_document_store
 from agentic_assistant.tools.weather import Getter
 
 
 def create_app(
     settings: Settings | None = None,
     chat_model=None,
-    memory=None,
-    todos=None,
-    documents=None,
+    memory: MemoryStore | None = None,
+    todos: TodoStore | None = None,
+    documents: ChromaDocumentStore | None = None,
     weather_getter: Getter | None = None,
 ) -> FastAPI:
     settings = settings or get_settings()

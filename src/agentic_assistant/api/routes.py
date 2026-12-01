@@ -5,18 +5,22 @@ from __future__ import annotations
 import logging
 import uuid
 from collections.abc import Iterator
+from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, UploadFile
 from fastapi.responses import Response, StreamingResponse
 
 from agentic_assistant.agent.graph import build_graph, initial_messages
 from agentic_assistant.agent.llm import LLMConfigError, build_chat_model
-from agentic_assistant.api.schemas import ChatRequest, Error, Health
+from agentic_assistant.api.schemas import ChatRequest, DocumentCreated, Error, Health
 from agentic_assistant.api.sse import chunk_text, sse
+from agentic_assistant.limits import MAX_UPLOAD_BYTES
 from agentic_assistant.models import Conversation, Message
 from agentic_assistant.tools.registry import build_tools
 
 logger = logging.getLogger(__name__)
+
+_ALLOWED_SUFFIXES = {".txt", ".md"}
 
 
 class EventStream(StreamingResponse):
@@ -112,6 +116,34 @@ def register_routes(app: FastAPI) -> None:
             raise HTTPException(status_code=404, detail="Conversation not found")
         app.state.todos.delete_conversation(conversation_id)
         return Response(status_code=204)
+
+    @app.post(
+        "/documents",
+        status_code=201,
+        response_model=DocumentCreated,
+        responses={400: {"model": Error}},
+    )
+    def upload_document(file: UploadFile) -> DocumentCreated:
+        filename = Path(file.filename or "").name
+        suffix = Path(filename).suffix.lower()
+        if suffix not in _ALLOWED_SUFFIXES:
+            raise HTTPException(status_code=400, detail="Only .txt and .md files are supported")
+        data = file.file.read(MAX_UPLOAD_BYTES + 1)
+        if not data or not data.strip():
+            raise HTTPException(status_code=400, detail="File is empty")
+        if len(data) > MAX_UPLOAD_BYTES:
+            raise HTTPException(status_code=400, detail="File is larger than 1 MB")
+        try:
+            text = data.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise HTTPException(status_code=400, detail="File must be UTF-8 text") from exc
+        if not text.strip():
+            raise HTTPException(status_code=400, detail="File is empty")
+        document_id = str(uuid.uuid4())
+        chunks = app.state.documents.add_text(document_id, filename, text)
+        if chunks < 1:
+            raise HTTPException(status_code=400, detail="File is empty")
+        return DocumentCreated(document_id=document_id, filename=filename, chunks=chunks)
 
 
 def _resolve_model(app: FastAPI):
