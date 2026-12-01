@@ -1,0 +1,227 @@
+openapi: 3.1.0
+info:
+  title: Agentic AI Assistant API
+  version: 0.1.0
+  description: |
+    HTTP contract for the agentic chat assistant.
+    Product context: ../product.md. Agent loop and SSE events: ../agent.md.
+
+    `POST /chat` returns `text/event-stream`. Each event is a JSON object.
+    Event names: meta, status, tool, confirmation_required, token, done, error.
+
+    - meta: {"conversation_id": string} — always first
+    - status: {"phase": "retrieve"|"plan"|"tools"|"self_check", ...}
+    - tool: {"name": string, "input": object, "output": string}
+    - confirmation_required: {"name": string, "input": object, "message": string}
+    - token: {"text": string} — chunks of the final answer, in order
+    - done: {"conversation_id": string} — successful end of the stream
+    - error: {"detail": string} — a failure after the stream has started
+servers:
+  - url: http://localhost:8000
+    description: Local or Codespaces forwarded port
+paths:
+  /health:
+    get:
+      operationId: getHealth
+      summary: Process health and non-secret runtime flags
+      responses:
+        "200":
+          description: Process is up
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+  /chat:
+    post:
+      operationId: postChat
+      summary: Send a message and stream the agent run
+      description: |
+        Starts or continues a conversation and streams the agent loop as
+        Server-Sent Events. Event names: meta, status, tool,
+        confirmation_required, token, done, error.
+        Unknown conversation_id returns 404 before the stream starts.
+        A missing model configuration returns 503 before the stream starts.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChatRequest"
+      responses:
+        "200":
+          description: SSE stream of the agent run
+          content:
+            text/event-stream:
+              schema:
+                type: string
+                description: SSE frames. See the path description for event names.
+        "404":
+          description: conversation_id does not exist
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: Request validation failed
+          content:
+            application/json:
+              schema:
+                type: object
+        "503":
+          description: LLM provider is not configured
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /conversations/{conversation_id}:
+    get:
+      operationId: getConversation
+      summary: Fetch a stored conversation
+      parameters:
+        - $ref: "#/components/parameters/ConversationId"
+      responses:
+        "200":
+          description: The conversation
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Conversation"
+        "404":
+          description: Conversation not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    delete:
+      operationId: deleteConversation
+      summary: Delete a conversation and its todos
+      parameters:
+        - $ref: "#/components/parameters/ConversationId"
+      responses:
+        "204":
+          description: Deleted
+        "404":
+          description: Conversation not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /documents:
+    post:
+      operationId: uploadDocument
+      summary: Upload a text document for retrieval
+      description: |
+        Accepts one UTF-8 `.txt` or `.md` file up to 1 MB. The text is chunked
+        and added to the shared document index. Documents are not deleted when
+        a conversation is deleted.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        "201":
+          description: Document indexed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DocumentCreated"
+        "400":
+          description: Empty, too large, wrong type, or not valid UTF-8
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: Multipart body is missing the file field
+          content:
+            application/json:
+              schema:
+                type: object
+components:
+  parameters:
+    ConversationId:
+      name: conversation_id
+      in: path
+      required: true
+      schema:
+        type: string
+  schemas:
+    Health:
+      type: object
+      required: [status, memory, rag, llm_provider, llm_configured]
+      properties:
+        status:
+          type: string
+          enum: [ok]
+        memory:
+          type: string
+          description: memory or redis
+        rag:
+          type: string
+          description: chroma
+        llm_provider:
+          type: string
+          enum: [openai, gemini]
+        llm_configured:
+          type: boolean
+    ChatRequest:
+      type: object
+      required: [message]
+      properties:
+        message:
+          type: string
+          minLength: 1
+          maxLength: 8000
+        conversation_id:
+          type: string
+          nullable: true
+        confirm:
+          type: boolean
+          default: false
+          description: Authorizes mutating todo calls on this turn only.
+    Conversation:
+      type: object
+      required: [id, messages]
+      properties:
+        id:
+          type: string
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/Message"
+    Message:
+      type: object
+      required: [role, content]
+      properties:
+        role:
+          type: string
+          enum: [user, assistant, tool]
+        content:
+          type: string
+        name:
+          type: string
+          nullable: true
+    DocumentCreated:
+      type: object
+      required: [document_id, filename, chunks]
+      properties:
+        document_id:
+          type: string
+        filename:
+          type: string
+        chunks:
+          type: integer
+          minimum: 1
+    Error:
+      type: object
+      required: [detail]
+      properties:
+        detail:
+          type: string
