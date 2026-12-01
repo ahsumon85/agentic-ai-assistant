@@ -1,4 +1,4 @@
-"""FR-001, FR-006, FR-007, and FR-011. Streamed chat and read-only tools."""
+"""FR-001, FR-006, FR-007, FR-011. Streamed chat and read-only tools."""
 
 from fastapi.testclient import TestClient
 
@@ -39,14 +39,6 @@ def test_empty_and_oversized_messages_are_rejected():
     client = make_client(ScriptedChatModel(responses=answer_then_ok("unused")))
     assert client.post("/chat", json={"message": ""}).status_code == 422
     assert client.post("/chat", json={"message": "x" * 8001}).status_code == 422
-
-
-def test_unknown_conversation_is_404():
-    """FR-002."""
-    client = make_client(ScriptedChatModel(responses=answer_then_ok("nope")))
-    response = client.post("/chat", json={"message": "Hi", "conversation_id": "missing"})
-    assert response.status_code == 404
-    assert response.json()["detail"] == "Conversation not found"
 
 
 def test_calculator_tool_runs():
@@ -93,3 +85,11 @@ def test_weather_tool_runs_without_network():
     assert "Dhaka" in output
     assert "31.5°C" in output
     assert answer_text(events) == "It is warm."
+
+
+def test_unknown_conversation_is_404():
+    """FR-002."""
+    client = make_client(ScriptedChatModel(responses=answer_then_ok("nope")))
+    response = client.post("/chat", json={"message": "Hi", "conversation_id": "missing"})
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Conversation not found"

@@ -15,10 +15,6 @@ class Health(BaseModel):
     llm_configured: bool
 
 
-class Error(BaseModel):
-    detail: str
-
-
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=MAX_MESSAGE_CHARS)
     conversation_id: str | None = None
@@ -29,3 +25,7 @@ class DocumentCreated(BaseModel):
     document_id: str
     filename: str
     chunks: int = Field(ge=1)
+
+
+class Error(BaseModel):
+    detail: str

@@ -8,7 +8,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, UploadFile
-from fastapi.responses import Response, StreamingResponse
+from fastapi.responses import FileResponse, Response, StreamingResponse
 
 from agentic_assistant.agent.graph import build_graph, initial_messages
 from agentic_assistant.agent.llm import LLMConfigError, build_chat_model
@@ -20,6 +20,7 @@ from agentic_assistant.tools.registry import build_tools
 
 logger = logging.getLogger(__name__)
 
+_STATIC = Path(__file__).resolve().parent.parent / "static" / "index.html"
 _ALLOWED_SUFFIXES = {".txt", ".md"}
 
 
@@ -39,6 +40,10 @@ def register_routes(app: FastAPI) -> None:
             llm_provider=settings.llm_provider,
             llm_configured=configured,
         )
+
+    @app.get("/", include_in_schema=False)
+    def index() -> FileResponse:
+        return FileResponse(_STATIC)
 
     @app.post(
         "/chat",
