@@ -7,9 +7,22 @@ is the interface the chat route already calls.
 from __future__ import annotations
 
 import uuid
+from typing import Protocol
 
 from agentic_assistant.config import Settings
 from agentic_assistant.models import Conversation, Todo
+
+
+class TodoStore(Protocol):
+    def list(self, conversation_id: str) -> list[Todo]: ...
+
+    def add(self, conversation_id: str, title: str) -> Todo: ...
+
+    def complete(self, conversation_id: str, todo_id: str) -> Todo | None: ...
+
+    def delete(self, conversation_id: str, todo_id: str) -> bool: ...
+
+    def delete_conversation(self, conversation_id: str) -> None: ...
 
 
 class InMemoryMemory:
