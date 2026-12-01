@@ -9,6 +9,7 @@ from agentic_assistant.api.routes import register_routes
 from agentic_assistant.config import Settings, get_settings
 from agentic_assistant.memory.store import build_memory_and_todos
 from agentic_assistant.rag.store import build_document_store
+from agentic_assistant.tools.weather import Getter
 
 
 def create_app(
@@ -17,6 +18,7 @@ def create_app(
     memory=None,
     todos=None,
     documents=None,
+    weather_getter: Getter | None = None,
 ) -> FastAPI:
     settings = settings or get_settings()
     if memory is None or todos is None:
@@ -38,7 +40,7 @@ def create_app(
     app.state.memory = memory
     app.state.todos = todos
     app.state.documents = documents
-    app.state.weather_getter = None
+    app.state.weather_getter = weather_getter
     register_routes(app)
     return app
 

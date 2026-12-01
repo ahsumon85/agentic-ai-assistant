@@ -1,4 +1,4 @@
-"""FR-001, FR-006, and FR-011. Streamed chat and the calculator."""
+"""FR-001, FR-006, FR-007, and FR-011. Streamed chat and read-only tools."""
 
 from fastapi.testclient import TestClient
 
@@ -62,3 +62,34 @@ def test_calculator_tool_runs():
     assert tool_events[0]["name"] == "calculator"
     assert tool_events[0]["output"] == "20"
     assert answer_text(events) == "The result is 20."
+
+
+def test_weather_tool_runs_without_network():
+    """FR-007."""
+
+    def fake_get(url, params, timeout):
+        if "search" in url:
+            return {
+                "results": [
+                    {
+                        "name": "Dhaka",
+                        "country": "Bangladesh",
+                        "latitude": 23.8,
+                        "longitude": 90.4,
+                    }
+                ]
+            }
+        return {"current": {"temperature_2m": 31.5, "weather_code": 1, "wind_speed_10m": 12}}
+
+    client = make_client(
+        ScriptedChatModel(
+            responses=tool_then_answer("weather", {"location": "Dhaka"}, "It is warm.")
+        ),
+        weather_getter=fake_get,
+    )
+    response = client.post("/chat", json={"message": "Weather in Dhaka?"})
+    events = parse_sse(response.text)
+    output = next(data["output"] for name, data in events if name == "tool")
+    assert "Dhaka" in output
+    assert "31.5°C" in output
+    assert answer_text(events) == "It is warm."

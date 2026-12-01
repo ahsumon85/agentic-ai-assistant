@@ -8,10 +8,7 @@ from agentic_assistant.main import create_app
 
 def make_app(model=None, weather_getter=None, **settings):
     config = Settings(_env_file=None, redis_url=None, chroma_path=None, **settings)
-    app = create_app(settings=config, chat_model=model)
-    if weather_getter is not None:
-        app.state.weather_getter = weather_getter
-    return app
+    return create_app(settings=config, chat_model=model, weather_getter=weather_getter)
 
 
 def make_client(model=None, weather_getter=None, **settings) -> TestClient:
