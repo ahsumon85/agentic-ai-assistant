@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Assistant</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #efe7dc;
+      --ink: #1d1915;
+      --muted: #6d645b;
+      --paper: #fffdf8;
+      --line: #e2d6c8;
+      --accent: #0e5c4c;
+      --accent-ink: #f4fbf8;
+      --warn: #f6e6c8;
+      --warn-ink: #6a4b12;
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; }
+    body {
+      font-family: ui-sans-serif, system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      display: flex;
+      justify-content: center;
+    }
+    .app {
+      width: min(720px, 100%);
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      padding: 16px 16px calc(16px + env(safe-area-inset-bottom));
+      gap: 12px;
+    }
+    header {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    h1 { font-size: 1.25rem; margin: 0; letter-spacing: -0.02em; }
+    .actions { display: flex; gap: 8px; }
+    button, .file-button {
+      font: inherit;
+      border: 1px solid var(--line);
+      background: var(--paper);
+      color: var(--ink);
+      border-radius: 999px;
+      padding: 8px 12px;
+      min-height: 40px;
+    }
+    button.primary {
+      background: var(--accent);
+      color: var(--accent-ink);
+      border-color: var(--accent);
+    }
+    button:disabled { opacity: 0.6; }
+    .banner {
+      background: var(--warn);
+      color: var(--warn-ink);
+      border-radius: 12px;
+      padding: 10px 12px;
+      font-size: 0.92rem;
+    }
+    .hidden { display: none; }
+    #log {
+      flex: 1;
+      overflow: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding-bottom: 8px;
+    }
+    .bubble {
+      max-width: 90%;
+      padding: 10px 12px;
+      border-radius: 16px;
+      white-space: pre-wrap;
+      line-height: 1.45;
+    }
+    .user { align-self: flex-end; background: var(--accent); color: var(--accent-ink); }
+    .assistant { align-self: flex-start; background: var(--paper); border: 1px solid var(--line); }
+    .tool {
+      align-self: stretch;
+      background: transparent;
+      color: var(--muted);
+      font-size: 0.85rem;
+      padding: 0 4px;
+    }
+    form { display: flex; flex-direction: column; gap: 8px; }
+    textarea {
+      width: 100%;
+      min-height: 76px;
+      resize: vertical;
+      font: inherit;
+      padding: 12px;
+      border-radius: 16px;
+      border: 1px solid var(--line);
+      background: var(--paper);
+      color: var(--ink);
+    }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .row label { display: flex; gap: 6px; align-items: center; min-height: 40px; }
+    .grow { margin-left: auto; }
+    input[type="file"] { display: none; }
+    .visually-hidden {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <h1>Assistant</h1>
+      <div class="actions">
+        <button type="button" id="new-chat">New</button>
+        <button type="button" id="delete-chat">Delete</button>
+      </div>
+    </header>
+    <div id="banner" class="banner hidden"></div>
+    <div id="log" aria-live="polite"></div>
+    <form id="composer">
+      <label class="visually-hidden" for="message">Message</label>
+      <textarea id="message" name="message" placeholder="Ask, calculate, or plan a task" required></textarea>
+      <div class="row">
+        <label><input id="confirm" type="checkbox"> Confirm changes</label>
+        <label class="file-button" for="file">Upload note</label>
+        <input id="file" type="file" accept=".txt,.md,text/plain,text/markdown">
+        <button class="primary grow" type="submit" id="send">Send</button>
+      </div>
+    </form>
+  </div>
+  <script>
+    const log = document.querySelector("#log");
+    const banner = document.querySelector("#banner");
+    const messageBox = document.querySelector("#message");
+    const confirmBox = document.querySelector("#confirm");
+    const fileInput = document.querySelector("#file");
+    const sendButton = document.querySelector("#send");
+    const storageKey = "assistant.conversation";
+
+    function conversationId() {
+      return localStorage.getItem(storageKey) || "";
+    }
+
+    function setConversationId(id) {
+      if (id) localStorage.setItem(storageKey, id);
+      else localStorage.removeItem(storageKey);
+    }
+
+    function addBubble(className, text) {
+      const node = document.createElement("div");
+      node.className = "bubble " + className;
+      node.textContent = text;
+      log.appendChild(node);
+      log.scrollTop = log.scrollHeight;
+      return node;
+    }
+
+    async function refreshHealth() {
+      try {
+        const response = await fetch("/health");
+        const body = await response.json();
+        if (!body.llm_configured) {
+          banner.textContent = "No model key yet. Copy .env.example to .env, set a provider key, and restart. Tests do not need a key.";
+          banner.classList.remove("hidden");
+        } else {
+          banner.classList.add("hidden");
+        }
+      } catch (_error) {
+        banner.textContent = "Health check failed.";
+        banner.classList.remove("hidden");
+      }
+    }
+
+    function handleFrame(raw, assistantBubble) {
+      let event = "message";
+      const dataLines = [];
+      for (const line of raw.split("\n")) {
+        if (line.startsWith("event:")) event = line.slice(6).trim();
+        else if (line.startsWith("data:")) dataLines.push(line.slice(5).trim());
+      }
+      if (!dataLines.length) return assistantBubble;
+      const data = JSON.parse(dataLines.join("\n"));
+      if (event === "meta" && data.conversation_id) setConversationId(data.conversation_id);
+      if (event === "token") {
+        assistantBubble.textContent += data.text || "";
+        log.scrollTop = log.scrollHeight;
+      }
+      if (event === "tool") {
+        addBubble("tool", (data.name || "tool") + ": " + (data.output || ""));
+      }
+      if (event === "confirmation_required") {
+        addBubble("tool", data.message || "Confirmation required");
+      }
+      if (event === "error") {
+        assistantBubble.textContent = data.detail || "The agent failed.";
+      }
+      return assistantBubble;
+    }
+
+    async function sendMessage(event) {
+      event.preventDefault();
+      const message = messageBox.value.trim();
+      if (!message) return;
+      addBubble("user", message);
+      const assistantBubble = addBubble("assistant", "");
+      messageBox.value = "";
+      sendButton.disabled = true;
+      const payload = { message, confirm: confirmBox.checked };
+      const existing = conversationId();
+      if (existing) payload.conversation_id = existing;
+      try {
+        const response = await fetch("/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        if (!response.ok) {
+          const body = await response.json().catch(() => ({}));
+          assistantBubble.textContent = body.detail || ("Request failed (" + response.status + ")");
+          return;
+        }
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+        while (true) {
+          const step = await reader.read();
+          if (step.done) break;
+          buffer += decoder.decode(step.value, { stream: true });
+          let split = buffer.indexOf("\n\n");
+          while (split >= 0) {
+            handleFrame(buffer.slice(0, split), assistantBubble);
+            buffer = buffer.slice(split + 2);
+            split = buffer.indexOf("\n\n");
+          }
+        }
+        if (!assistantBubble.textContent) assistantBubble.textContent = "No reply.";
+      } catch (_error) {
+        assistantBubble.textContent = "Network error.";
+      } finally {
+        sendButton.disabled = false;
+        messageBox.focus();
+      }
+    }
+
+    document.querySelector("#composer").addEventListener("submit", sendMessage);
+    document.querySelector("#new-chat").addEventListener("click", () => {
+      setConversationId("");
+      log.replaceChildren();
+      addBubble("tool", "Started a new chat.");
+    });
+    document.querySelector("#delete-chat").addEventListener("click", async () => {
+      const id = conversationId();
+      if (!id) {
+        log.replaceChildren();
+        return;
+      }
+      const response = await fetch("/conversations/" + id, { method: "DELETE" });
+      if (response.status === 204 || response.status === 404) {
+        setConversationId("");
+        log.replaceChildren();
+        addBubble("tool", "Conversation deleted.");
+      }
+    });
+    fileInput.addEventListener("change", async () => {
+      const file = fileInput.files && fileInput.files[0];
+      fileInput.value = "";
+      if (!file) return;
+      const body = new FormData();
+      body.append("file", file);
+      const response = await fetch("/documents", { method: "POST", body });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        addBubble("tool", payload.detail || "Upload failed.");
+        return;
+      }
+      addBubble("tool", "Indexed " + payload.filename + " (" + payload.chunks + " chunks).");
+    });
+    refreshHealth();
+  </script>
+</body>
+</html>
