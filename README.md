@@ -1,3 +1,5 @@
+> **This repository is obsolete and read-only.** It has been replaced by [agentic-ai-platform](https://github.com/ahsumon85/agentic-ai-platform). New specs, cards, and development happen there.
+
 # Agentic AI Assistant
 
 A spec-driven chat assistant: FastAPI, a LangGraph loop, three tools, Redis
